@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Send a clean origin referrer to OSM/Nominatim/Photon (note: serve via http://localhost or HTTPS, not file://) -->
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>The Philippines — Interactive Physical-Administrative Atlas</title>
+
+  <!-- Leaflet 1.9.4 CSS (CDN) -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+  />
+
+  <!-- Atlas Stylesheet -->
+  <link rel="stylesheet" href="map.css" />
+</head>
+<body>
+  <!-- Skip link for keyboard accessibility -->
+  <a href="#map" class="skip-link">Skip to interactive map</a>
+
+  <!-- Top Atlas Header Bar -->
+  <header class="atlas-header" role="banner">
+    <div class="header-left">
+      <button
+        type="button"
+        id="sidebar-toggle"
+        class="icon-btn mobile-only"
+        aria-label="Toggle map controls sidebar"
+        aria-expanded="false"
+        aria-controls="atlas-sidebar"
+      >
+        <span aria-hidden="true">&#9776;</span>
+      </button>
+
+      <div class="title-block">
+        <h1 class="atlas-title">
+          THE PHILIPPINES
+          <span class="atlas-title-sub">Physical-Administrative Atlas</span>
+        </h1>
+        <p class="atlas-subtitle">
+          Republika ng Pilipinas &bull; <span id="region-count-label">Regions loading&hellip;</span> &bull; Zoomable from Region to Barangay
+        </p>
+      </div>
+    </div>
+
+    <!-- Reference Quick Facts (matching reference map metadata) -->
+    <div class="header-stats" aria-label="Philippine geography summary">
+      <div class="stat-pill"><span>Islands:</span> <strong>7,641</strong></div>
+      <div class="stat-pill"><span>Coastline:</span> <strong>36,289 km</strong></div>
+      <div class="stat-pill"><span>Land Area:</span> <strong>~300,000 km&sup2;</strong></div>
+      <div class="stat-pill"><span>Highest Peak:</span> <strong>Mt. Apo (2,954 m)</strong></div>
+    </div>
+
+    <!-- Accessible Unified Search Box (City, Municipality, Barangay, Purok) -->
+    <div class="search-wrapper">
+      <form id="search-form" class="search-form" role="search" autocomplete="off">
+        <label for="search-input" class="sr-only">
+          Search Philippine region, province, city, municipality, barangay, or purok
+        </label>
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
+        </svg>
+        <input
+          type="text"
+          id="search-input"
+          class="search-input"
+          placeholder="Search city, barangay, or purok..."
+          role="combobox"
+          aria-expanded="false"
+          aria-controls="search-suggestions"
+          aria-autocomplete="list"
+          aria-describedby="search-hint"
+        />
+        <button
+          type="button"
+          id="search-clear"
+          class="search-clear-btn"
+          aria-label="Clear search query"
+          hidden
+        >
+          &times;
+        </button>
+        <button
+          type="submit"
+          id="search-submit"
+          class="search-submit-btn"
+          aria-label="Search location"
+        >
+          Go
+        </button>
+      </form>
+      <span id="search-hint" class="sr-only">
+        Type at least 3 characters for suggestions, or press Enter for a full Nominatim search.
+      </span>
+
+      <!-- Autocomplete Dropdown -->
+      <ul
+        id="search-suggestions"
+        class="suggestions-list"
+        role="listbox"
+        aria-label="Search suggestions"
+        hidden
+      ></ul>
+    </div>
+  </header>
+
+  <!-- Main Workspace (Parchment Sidebar + Framed Map Canvas) -->
+  <div class="atlas-body">
+    <!-- Backdrop shown on mobile when sidebar drawer is open -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside id="atlas-sidebar" class="atlas-sidebar" aria-label="Map layers, navigation, and area information">
+      <div class="sidebar-mobile-head mobile-only">
+        <span>Atlas Controls</span>
+        <button type="button" id="sidebar-close" class="icon-btn" aria-label="Close sidebar">&times;</button>
+      </div>
+
+      <!-- Current Hierarchy Breadcrumb -->
+      <section class="panel-section">
+        <h2 class="section-heading">Current Location</h2>
+        <nav id="breadcrumb" class="breadcrumb" aria-label="Administrative hierarchy breadcrumb">
+          <button type="button" class="crumb-btn active" data-level="country">Philippines</button>
+        </nav>
+        <p class="zoom-level-note" id="active-level-label">
+          Active layer: <strong>Regions</strong> (zoom in for provinces, cities &amp; barangays)
+        </p>
+      </section>
+
+      <!-- Base Map Switcher -->
+      <section class="panel-section">
+        <h2 class="section-heading">Base Map</h2>
+        <div class="basemap-grid" role="radiogroup" aria-label="Select base map layer">
+          <button type="button" class="basemap-btn active" data-basemap="osm" role="radio" aria-checked="true">
+            Street (OSM)
+          </button>
+          <button type="button" class="basemap-btn" data-basemap="terrain" role="radio" aria-checked="false">
+            Terrain Relief
+          </button>
+          <button type="button" class="basemap-btn" data-basemap="satellite" role="radio" aria-checked="false">
+            Satellite
+          </button>
+        </div>
+      </section>
+
+      <!-- Overlay Toggles -->
+      <section class="panel-section">
+        <h2 class="section-heading">Atlas Layers</h2>
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-boundaries" checked />
+            <span class="swatch swatch-boundary" aria-hidden="true"></span>
+            <span>Administrative Boundaries</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-graticule" checked />
+            <span class="swatch swatch-graticule" aria-hidden="true"></span>
+            <span>Lat/Lon Graticule Grid</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-labels" checked />
+            <span class="swatch swatch-water" aria-hidden="true"></span>
+            <span>Seas, Trench &amp; Island Labels</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-cities" checked />
+            <span class="swatch swatch-city" aria-hidden="true"></span>
+            <span>Major Reference Cities</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-puroks" checked />
+            <span class="swatch swatch-purok" aria-hidden="true"></span>
+            <span>Purok Point Markers</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Regions Quick Jump List (populated dynamically from real GeoJSON) -->
+      <section class="panel-section">
+        <div class="section-heading-row">
+          <h2 class="section-heading">Regions</h2>
+          <span class="section-meta" id="regions-meta">Click to zoom</span>
+        </div>
+        <div id="region-list" class="region-list" role="list" aria-label="Philippine administrative regions">
+          <p class="muted-text">Loading official regions&hellip;</p>
+        </div>
+      </section>
+
+      <!-- Selected Feature Details Card -->
+      <section class="panel-section panel-grow">
+        <h2 class="section-heading">Selected Area</h2>
+        <div id="selected-info" class="info-card">
+          <p class="muted-text">
+            Hover over an area to preview its name. Click any region, province, city, municipality, or barangay for its hierarchy, PSGC code, and coordinates.
+          </p>
+        </div>
+      </section>
+
+      <!-- Purok Coverage Note -->
+      <section class="panel-section purok-note-box">
+        <h2 class="section-heading">About Puroks</h2>
+        <p>
+          Puroks have no nationwide official boundary file. Search pulls OSM community points or your optional local <code>puroks.json</code> file.
+        </p>
+      </section>
+    </aside>
+
+    <!-- Framed Cartographic Map Container -->
+    <main class="map-frame" aria-label="Interactive map of the Philippines">
+      <div class="map-neatline">
+        <!-- Primary Leaflet Map -->
+        <div id="map" class="leaflet-host" tabindex="0" aria-label="Philippine interactive map canvas"></div>
+
+        <!-- Status / Offline / Error Banner (accessible live region) -->
+        <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden>
+          <span id="status-banner-text"></span>
+          <button type="button" id="status-retry-btn" class="banner-action-btn" hidden>Retry</button>
+          <button type="button" id="status-close-btn" class="banner-close-btn" aria-label="Dismiss notification">&times;</button>
+        </div>
+
+        <!-- Non-blocking Boundary Loading Pill -->
+        <div id="loading-indicator" class="loading-pill" role="status" aria-live="polite" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loading-text">Loading boundaries&hellip;</span>
+        </div>
+
+        <!-- Top-Right Cartographic Key / Legend (NatGeo & Ranally inspired) -->
+        <div class="map-legend-wrap">
+          <button
+            type="button"
+            id="legend-toggle"
+            class="legend-toggle-btn"
+            aria-expanded="true"
+            aria-controls="legend-panel"
+          >
+            Key / Legend
+          </button>
+          <div id="legend-panel" class="map-legend" aria-label="Cartographic legend">
+            <div class="legend-title">Cartographic Key</div>
+            <div class="legend-group">
+              <div class="legend-row">
+                <span class="legend-line" style="border-color: #273245; border-width: 2px;"></span>
+                <span>Region (Zoom 5&ndash;6)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-line" style="border-color: #3a5a40; border-width: 1.5px;"></span>
+                <span>Province / District (7&ndash;8)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-line" style="border-color: #7f4f24; border-width: 1.2px;"></span>
+                <span>City / Municipality (9&ndash;11)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-line" style="border-color: #a61c1c; border-width: 1px; border-style: dashed;"></span>
+                <span>Barangay (Zoom 12+)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-chip legend-chip-selected"></span>
+                <span>Selected / Highlighted</span>
+              </div>
+            </div>
+
+            <div class="legend-divider"></div>
+
+            <div class="legend-group">
+              <div class="legend-row">
+                <span class="legend-marker marker-capital"></span>
+                <span>National Capital (Manila)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-marker marker-city"></span>
+                <span>Major Reference City</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-marker marker-purok"></span>
+                <span>Purok Point (OSM / Local)</span>
+              </div>
+            </div>
+
+            <div class="legend-divider"></div>
+
+            <!-- Hypsometric Atlas Tint Reference Strip -->
+            <div class="legend-subhead">Hypsometric Atlas Palette</div>
+            <div class="hypsometric-bar" role="img" aria-label="Elevation color ramp from lowland sage green through buff yellow to highland ochre and terracotta"></div>
+            <div class="hypsometric-labels">
+              <span>Lowland</span>
+              <span>Upland</span>
+              <span>Highland</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Compass Rose SVG (top-left, clear of zoom buttons) -->
+        <div class="compass-rose" aria-hidden="true">
+          <svg viewBox="0 0 80 80" width="54" height="54">
+            <circle cx="40" cy="40" r="30" fill="rgba(247,242,231,0.72)" stroke="#273245" stroke-width="1" />
+            <circle cx="40" cy="40" r="26" fill="none" stroke="#3e6d94" stroke-width="0.6" stroke-dasharray="2 2" />
+            <polygon points="40,12 44,36 40,40" fill="#a61c1c" />
+            <polygon points="40,12 36,36 40,40" fill="#273245" />
+            <polygon points="40,68 44,44 40,40" fill="#273245" />
+            <polygon points="40,68 36,44 40,40" fill="#8b9bb0" />
+            <polygon points="68,40 44,36 40,40" fill="#273245" />
+            <polygon points="68,40 44,44 40,40" fill="#8b9bb0" />
+            <polygon points="12,40 36,36 40,40" fill="#8b9bb0" />
+            <polygon points="12,40 36,44 40,40" fill="#273245" />
+            <text x="40" y="9" text-anchor="middle" font-size="9" font-weight="700" fill="#a61c1c">N</text>
+          </svg>
+        </div>
+
+        <!-- Regional Locator Inset (NatGeo / Ranally Western Pacific inset) -->
+        <div class="locator-inset" id="locator-inset" aria-label="Western Pacific regional locator map">
+          <div class="locator-header">
+            <span>Western Pacific Region</span>
+            <button type="button" id="locator-toggle" class="locator-close-btn" aria-label="Collapse locator inset" title="Collapse inset">&minus;</button>
+          </div>
+          <div id="locator-map" class="locator-map-canvas"></div>
+        </div>
+
+        <!-- Bottom-Left Live Coordinates Readout -->
+        <div class="coords-readout" id="coords-display" aria-label="Cursor coordinates">
+          12.880&deg; N, 121.774&deg; E &bull; Zoom 6
+        </div>
+
+        <!-- Bottom-Right Custom Zoom & Reset View Controls -->
+        <div class="map-hud-controls" role="group" aria-label="Map zoom and reset controls">
+          <button type="button" id="btn-zoom-in" class="hud-btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button type="button" id="btn-zoom-out" class="hud-btn" aria-label="Zoom out" title="Zoom out (&minus;)">&minus;</button>
+          <button type="button" id="btn-reset-view" class="hud-btn hud-btn-reset" aria-label="Reset map view to whole Philippines" title="Reset view to Philippines">&#10226;</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Footer: Data Sources, Licenses & Last Updated -->
+  <footer class="atlas-footer" role="contentinfo">
+    <div class="footer-sources">
+      <strong>Data sources:</strong>
+      Boundaries: <a href="https://github.com/faeldon/philippines-json-maps" target="_blank" rel="noopener noreferrer">faeldon/philippines-json-maps</a> (MIT; PSA PSGC / NAMRIA / UN OCHA COD-AB, CC BY-IGO; upstream baseline 2018-02-09, reviewed 2024-04-01) &bull;
+      Base maps: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OSM</a> (ODbL), Esri World Imagery, <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a> (CC-BY-SA 3.0) &bull;
+      Search: Photon &amp; Nominatim (OSM/ODbL)
+    </div>
+    <div class="footer-updated">
+      App updated: <time datetime="2026-12-22">Dec 22, 2026</time> &bull;
+      <span id="vintage-warning" class="vintage-badge" title="Some recent Philippine boundary updates (e.g., NIR Region XVIII, Sulu reassignment to Region IX under EO 91/2025, BARMM SGA municipalities, and cityhood conversions) may lag in upstream shapefile geometry.">
+        Boundary vintage: live <code>latest/</code> (verify recent changes)
+      </span>
+    </div>
+  </footer>
+
+  <!-- Leaflet 1.9.4 JS (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- TopoJSON Client v3 (CDN, decodes compact TopoJSON polygons into GeoJSON) -->
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <!-- Atlas Application Logic -->
+  <script src="map.js"></script>
+</body>
+</html>
